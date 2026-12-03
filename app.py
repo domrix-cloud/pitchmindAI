@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import uuid
 from typing import Any
 
 import pandas as pd
 import streamlit as st
 
 from config import DEMO_DATA_PATH, settings
+from services import pitch_store
+from services import rodium_client as rodium
 from services import supabase_client as db
 from services.supabase_client import SupabaseServiceError
 
@@ -17,16 +20,22 @@ APP_SUBTITLE = 'Aide à l’évaluation équitable des pitchs de hackathon'
 ROLE_ORGANIZER = 'Organisateur'
 ROLE_JUROR = 'Juré'
 DEMO_JUROR_ID = 'juror-demo-1'
-SUMMARY_FIELDS = [
+SUMMARY_TEXT_FIELDS = [
     ('problem', 'Problème'),
     ('solution', 'Solution'),
     ('target_audience', 'Public cible'),
     ('business_model', 'Modèle économique'),
 ]
+SUMMARY_LIST_FIELDS = [
+    ('strengths', 'Points forts'),
+    ('weaknesses', 'Points faibles'),
+    ('suggested_questions', 'Questions suggérées aux jurés'),
+]
 SCORE_MIN = 0
 SCORE_MAX = 5
 DEFAULT_SCORE = 3
 TRANSCRIPT_PREVIEW_CHARS = 400
+AUDIO_TYPES = [ext.lstrip('.') for ext in rodium.ALLOWED_AUDIO_EXTENSIONS]
 
 st.set_page_config(page_title=APP_TITLE, page_icon='🎯', layout='wide')
 
@@ -46,6 +55,8 @@ def init_state() -> None:
     st.session_state.setdefault('client', None)
     st.session_state.setdefault('juror_id', None)
     st.session_state.setdefault('last_error', None)
+    st.session_state.setdefault('demo_pitches', [])
+    st.session_state.setdefault('last_processed', None)
 
 
 def live_configured() -> bool:
@@ -90,33 +101,26 @@ def load_live_data() -> dict[str, Any]:
     }
 
 
-def load_data() -> dict[str, Any]:
-    """Return live data when connected, otherwise demo data. Errors fall back to demo."""
-    if active_demo_mode():
-        data = load_demo_data()
-        return {
-            'hackathon_id': data['hackathon']['id'],
-            'pitches': data['pitches'],
-            'rubrics': data['rubrics'],
-            'evaluations': data['evaluations'],
-            'scores': {},
-        }
-    try:
-        return load_live_data()
-    except SupabaseServiceError as exc:
-        st.session_state['last_error'] = str(exc)
-        return load_data_fallback()
-
-
-def load_data_fallback() -> dict[str, Any]:
+def demo_payload() -> dict[str, Any]:
     data = load_demo_data()
     return {
         'hackathon_id': data['hackathon']['id'],
-        'pitches': data['pitches'],
+        'pitches': data['pitches'] + st.session_state['demo_pitches'],
         'rubrics': data['rubrics'],
         'evaluations': data['evaluations'],
         'scores': {},
     }
+
+
+def load_data() -> dict[str, Any]:
+    """Return live data when connected, otherwise demo data. Errors fall back to demo."""
+    if active_demo_mode():
+        return demo_payload()
+    try:
+        return load_live_data()
+    except SupabaseServiceError as exc:
+        st.session_state['last_error'] = str(exc)
+        return demo_payload()
 
 
 # ---------- Layout ----------
@@ -140,10 +144,12 @@ def render_status() -> None:
             else:
                 st.error(status.message)
     with col_rodium:
-        if settings.rodiumai_configured:
-            st.success('RodiumAI configuré')
+        if not rodium.api_ready():
+            st.warning('RodiumAI non configuré (simulation)')
+        elif active_demo_mode():
+            st.info('RodiumAI configuré (non utilisé en mode démo)')
         else:
-            st.warning('RodiumAI non configuré')
+            st.success('RodiumAI configuré')
     if st.session_state.get('last_error'):
         st.error('Lecture Supabase impossible, données démo affichées : ' + st.session_state['last_error'])
 
@@ -164,13 +170,13 @@ def render_sidebar() -> str:
             key='demo_mode',
             help='Utilise les données locales et n’appelle pas Supabase.',
         )
-        if not active_demo_mode() and role == ROLE_JUROR:
+        if not active_demo_mode():
             render_login()
     return role
 
 
 def render_login() -> None:
-    st.subheader('Connexion juré')
+    st.subheader('Connexion')
     if st.session_state['juror_id']:
         st.success('Connecté')
         if st.button('Se déconnecter'):
@@ -189,6 +195,21 @@ def render_login() -> None:
             st.rerun()
         except SupabaseServiceError as exc:
             st.error(str(exc))
+
+
+def render_summary(summary: dict[str, Any]) -> None:
+    if not summary:
+        st.info('Synthèse non disponible.')
+        return
+    for key, label in SUMMARY_TEXT_FIELDS:
+        st.markdown('**{}** : {}'.format(label, summary.get(key) or '-'))
+    for key, label in SUMMARY_LIST_FIELDS:
+        st.markdown('**{}**'.format(label))
+        items = summary.get(key) or []
+        if not items:
+            st.write('-')
+        for item in items:
+            st.markdown('- ' + str(item))
 
 
 def render_organizer(data: dict[str, Any]) -> None:
@@ -235,6 +256,9 @@ def render_organizer(data: dict[str, Any]) -> None:
     st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
     st.caption('Seuls les agrégats sont affichés. Les notes individuelles des jurés ne sont pas visibles pour l’organisateur.')
 
+    render_pitch_intake(data)
+    render_last_processed()
+
     st.subheader('Gestion du hackathon')
     st.info('Ces actions seront branchées sur Supabase une fois le flux de création en place.')
     col_a, col_b, col_c = st.columns(3)
@@ -242,12 +266,119 @@ def render_organizer(data: dict[str, Any]) -> None:
         st.button('Créer un hackathon', disabled=True, use_container_width=True)
         st.button('Ajouter une équipe', disabled=True, use_container_width=True)
     with col_b:
-        st.button('Importer un pitch audio', disabled=True, use_container_width=True)
         st.button('Inviter un juré', disabled=True, use_container_width=True)
     with col_c:
         st.button('Configurer les critères', disabled=True, use_container_width=True)
         st.button('Valider le classement', disabled=True, use_container_width=True)
 
+
+# ---------- Pitch intake: audio -> RodiumAI -> storage ----------
+
+def render_pitch_intake(data: dict[str, Any]) -> None:
+    st.subheader('Nouveau pitch : transcription et synthèse')
+    st.caption('Importez l’enregistrement d’un pitch. RodiumAI produit la transcription puis une synthèse structurée pour les jurés.')
+    if not active_demo_mode() and not current_juror_id():
+        st.info('Connectez-vous dans la barre latérale pour enregistrer un pitch dans Supabase.')
+        return
+    col_team, col_title = st.columns(2)
+    team = col_team.text_input('Équipe', key='intake-team')
+    title = col_title.text_input('Titre du projet', key='intake-title')
+    audio_file = st.file_uploader(
+        'Enregistrement audio (maximum {} Mo)'.format(settings.max_audio_mb),
+        type=AUDIO_TYPES,
+        key='intake-audio',
+    )
+    ready = audio_file is not None and bool(team.strip()) and bool(title.strip())
+    if st.button('Transcrire & Résumer via RodiumAI', type='primary', disabled=not ready):
+        process_pitch_upload(data, team.strip(), title.strip(), audio_file)
+
+
+def process_pitch_upload(data: dict[str, Any], team: str, title: str, audio_file: Any) -> None:
+    demo = active_demo_mode()
+    audio = audio_file.getvalue()
+    warnings: list[str] = []
+    try:
+        rodium.validate_audio(audio_file.name, len(audio))
+    except rodium.RodiumError as exc:
+        st.error(str(exc))
+        return
+
+    progress = st.progress(0, text='Transcription de l’audio en cours…')
+    try:
+        transcript = rodium.transcribe(audio, audio_file.name, demo)
+        if transcript.warning:
+            warnings.append(transcript.warning)
+        progress.progress(50, text='Génération de la synthèse en cours…')
+        summary = rodium.summarize(transcript.text, demo)
+        if summary.warning:
+            warnings.append(summary.warning)
+        progress.progress(80, text='Enregistrement du pitch…')
+        save_pitch(data, team, title, audio, audio_file.name, transcript.text, summary.data, warnings)
+    except (rodium.RodiumError, SupabaseServiceError) as exc:
+        progress.empty()
+        st.error(str(exc))
+        return
+    progress.progress(100, text='Traitement terminé.')
+
+    st.session_state['last_processed'] = {
+        'team': team,
+        'title': title,
+        'transcript': transcript.text,
+        'transcript_source': transcript.source,
+        'summary': summary.data,
+        'summary_source': summary.source,
+        'warnings': warnings,
+        'saved_to': 'la session (mode démo)' if demo else 'Supabase',
+    }
+
+
+def save_pitch(
+    data: dict[str, Any],
+    team: str,
+    title: str,
+    audio: bytes,
+    filename: str,
+    transcript: str,
+    summary: dict[str, Any],
+    warnings: list[str],
+) -> None:
+    if active_demo_mode():
+        st.session_state['demo_pitches'].append({
+            'id': 'demo-' + uuid.uuid4().hex[:8],
+            'team': team,
+            'title': title,
+            'transcript': transcript,
+            'summary': summary,
+        })
+        return
+    hackathon_id = data.get('hackathon_id')
+    if not hackathon_id:
+        raise SupabaseServiceError('Aucun hackathon trouvé : créez-en un dans Supabase avant d’ajouter un pitch.')
+    client = get_client()
+    audio_path = None
+    try:
+        audio_path = pitch_store.upload_audio(client, hackathon_id, filename, audio)
+    except SupabaseServiceError as exc:
+        warnings.append('Audio non conservé, le pitch est enregistré sans fichier audio : {}'.format(exc))
+    pitch_store.create_pitch(client, hackathon_id, team, title, audio_path, transcript, summary)
+
+
+def render_last_processed() -> None:
+    result = st.session_state.get('last_processed')
+    if not result:
+        return
+    st.success('Pitch « {} » ({}) enregistré dans {}.'.format(result['title'], result['team'], result['saved_to']))
+    for warning in result['warnings']:
+        st.warning(warning)
+    source_label = 'RodiumAI' if result['transcript_source'] == rodium.SOURCE_RODIUMAI else 'simulation'
+    st.markdown('**Transcription** (source : {})'.format(source_label))
+    st.write(result['transcript'])
+    source_label = 'RodiumAI' if result['summary_source'] == rodium.SOURCE_RODIUMAI else 'simulation'
+    st.markdown('**Synthèse structurée** (source : {})'.format(source_label))
+    render_summary(result['summary'])
+
+
+# ---------- Juror view ----------
 
 def current_juror_id() -> str | None:
     if active_demo_mode():
@@ -294,11 +425,7 @@ def render_pitch_material(pitch: dict[str, Any]) -> None:
             st.write(transcript)
     with col_right:
         st.subheader('Synthèse')
-        summary = pitch.get('summary') or {}
-        if not summary:
-            st.info('Synthèse non disponible.')
-        for key, label in SUMMARY_FIELDS:
-            st.markdown('**{}** : {}'.format(label, summary.get(key, '-')))
+        render_summary(pitch.get('summary') or {})
 
 
 def save_evaluation(pitch_id: str, scores: dict[str, int], comment: str) -> None:
