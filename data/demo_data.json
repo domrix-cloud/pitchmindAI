@@ -1,0 +1,55 @@
+{
+  "hackathon": {
+    "id": "demo-hackathon",
+    "name": "Hackathon Démo 2026"
+  },
+  "rubrics": [
+    {"id": "crit-problem", "name": "Pertinence du problème", "weight": 1},
+    {"id": "crit-solution", "name": "Qualité de la solution", "weight": 1},
+    {"id": "crit-impact", "name": "Impact et public cible", "weight": 1},
+    {"id": "crit-business", "name": "Modèle économique", "weight": 1},
+    {"id": "crit-pitch", "name": "Qualité de la présentation", "weight": 1}
+  ],
+  "pitches": [
+    {
+      "id": "pitch-1",
+      "team": "Équipe Aurore",
+      "title": "AidePlan",
+      "transcript": "Bonjour à tous. Nous sommes l'équipe Aurore. Notre projet AidePlan aide les associations de quartier à planifier leurs bénévoles en quelques clics. Aujourd'hui, la coordination se fait par tableurs et messages dispersés, ce qui crée des créneaux non couverts. AidePlan centralise les disponibilités et envoie des rappels automatiques. Notre cible : 3 000 associations en France. Le modèle repose sur un abonnement mensuel réduit pour les petites structures.",
+      "summary": {
+        "problem": "Coordination des bénévoles dispersée dans les associations de quartier.",
+        "solution": "Plateforme centralisant disponibilités et rappels automatiques.",
+        "target_audience": "Environ 3 000 associations en France.",
+        "business_model": "Abonnement mensuel réduit pour petites structures."
+      }
+    },
+    {
+      "id": "pitch-2",
+      "team": "Équipe Boréal",
+      "title": "ClearSoil",
+      "transcript": "Bonjour. Nous sommes Boréal. ClearSoil analyse la qualité des sols agricoles à partir de photos prises par smartphone et de capteurs bas coût. Les agriculteurs n'ont pas accès aux analyses de laboratoire, faute de temps et de budget. Notre algorithme estime le pH et la teneur en azote. Nous visons les exploitations maraîchères et un revenu par licence annuelle.",
+      "summary": {
+        "problem": "Accès limité aux analyses de sol pour les petites exploitations.",
+        "solution": "Estimation du pH et de l'azote via photos et capteurs bas coût.",
+        "target_audience": "Exploitations maraîchères.",
+        "business_model": "Licence annuelle."
+      }
+    },
+    {
+      "id": "pitch-3",
+      "team": "Équipe Cobalt",
+      "title": "MediQueue",
+      "transcript": "Salut, on est Cobalt. MediQueue réduit l'attente aux urgences non vitales en proposant un créneau de passage en temps réel. Le patient reçoit une notification quand son tour approche. Nous collaborons avec deux hôpitaux pilotes. Le revenu viendrait de la licence aux établissements de santé.",
+      "summary": {
+        "problem": "Attente prolongée aux urgences non vitales.",
+        "solution": "File d'attente virtuelle avec notifications en temps réel.",
+        "target_audience": "Patients des urgences non vitales et hôpitaux.",
+        "business_model": "Licence pour établissements de santé."
+      }
+    }
+  ],
+  "evaluations": [
+    {"juror_id": "juror-demo-1", "pitch_id": "pitch-1", "scores": {"crit-problem": 4, "crit-solution": 3, "crit-impact": 4, "crit-business": 3, "crit-pitch": 4}, "comment": "Problème clair, modèle à préciser."},
+    {"juror_id": "juror-demo-1", "pitch_id": "pitch-2", "scores": {"crit-problem": 5, "crit-solution": 4, "crit-impact": 3, "crit-business": 3, "crit-pitch": 3}, "comment": "Idée forte, validation technique à montrer."}
+  ]
+}
