@@ -160,7 +160,7 @@ def fetch_score_summary(client: Any, hackathon_id: str) -> dict[str, dict[str, A
         'Lecture des agrégats',
     )
     return {
-        row['pitch_id']: {
+        str(row['pitch_id']): {
             'evaluators': int(row['evaluator_count']),
             'avg_score': float(row['avg_score']) if row['avg_score'] is not None else None,
         }
@@ -231,6 +231,14 @@ def create_rubric(client: Any, hackathon_id: str, name: str, weight: float, max_
     row = {'hackathon_id': hackathon_id, 'name': name, 'weight': weight, 'max_score': max_score}
     rows = _run(lambda: client.table('rubrics').insert(row).execute(), 'Ajout du critère')
     return _first(rows, 'Ajout du critère')
+
+
+def update_rubric(client: Any, rubric_id: str, name: str, weight: float, max_score: int) -> None:
+    row = {'name': name, 'weight': weight, 'max_score': max_score}
+    _run(
+        lambda: client.table('rubrics').update(row).eq('id', rubric_id).execute(),
+        'Mise à jour du critère',
+    )
 
 
 def delete_rubric(client: Any, rubric_id: str) -> None:
