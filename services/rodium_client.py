@@ -13,12 +13,13 @@ API outages, timeouts, missing keys, or missing models fall back to a simulation
 from __future__ import annotations
 
 import json
+import io
 import re
 from dataclasses import dataclass
 from typing import Any
 
 import requests
-
+from mutagen import File as MutagenFile
 from config import settings
 
 DEFAULT_BASE_URL = 'https://api.rodiumai.io/v1'
@@ -77,7 +78,18 @@ def api_ready() -> bool:
     return bool(settings.rodiumai_api_key)
 
 
-def validate_audio(filename: str, size_bytes: int) -> None:
+def _audio_duration_seconds(audio: bytes, filename: str) -> float | None:
+    """Return audio duration in seconds if readable, else None."""
+    try:
+        parsed = MutagenFile(io.BytesIO(audio), filename=filename)
+        if parsed is not None and getattr(parsed, 'info', None) is not None:
+            return float(parsed.info.length)
+    except Exception:
+        return None
+    return None
+
+
+def validate_audio(filename: str, size_bytes: int, audio: bytes | None = None) -> None:
     """Raise RodiumError if the file cannot be processed."""
     if not filename.lower().endswith(ALLOWED_AUDIO_EXTENSIONS):
         raise RodiumError('Format audio non pris en charge : {}'.format(filename))
@@ -86,6 +98,14 @@ def validate_audio(filename: str, size_bytes: int) -> None:
     max_bytes = settings.max_audio_mb * 1024 * 1024
     if size_bytes > max_bytes:
         raise RodiumError('Fichier trop volumineux : maximum {} Mo.'.format(settings.max_audio_mb))
+    max_seconds = getattr(settings, 'max_audio_seconds', 0)
+    if audio is not None and max_seconds and max_seconds > 0:
+        duration = _audio_duration_seconds(audio, filename)
+        if duration is not None and duration > max_seconds:
+            raise RodiumError(
+                'Durée audio trop longue ({:.0f} s) : maximum {} s.'.format(duration, max_seconds)
+            )
+
 
 
 def _fallback_reason(demo_mode: bool, model: str, label: str) -> str | None:
@@ -120,7 +140,7 @@ def mock_transcript(filename: str) -> str:
 
 def transcribe(audio: bytes, filename: str, demo_mode: bool) -> TranscriptResult:
     """Transcribe an audio file with RodiumAI, or simulate when unavailable."""
-    validate_audio(filename, len(audio))
+    validate_audio(filename, len(audio), audio=audio)
     reason = _fallback_reason(demo_mode, settings.stt_model, 'transcription')
     if reason:
         return TranscriptResult(mock_transcript(filename), SOURCE_MOCK, reason)
