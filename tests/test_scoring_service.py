@@ -174,12 +174,13 @@ def _duo(pitch_id, title, h, l):
     )
 
 
-def test_ranking_tie_break_on_highest_weighted_criterion():
-    # Les deux pitchs obtiennent 80 ; 'pa' a une meilleure note sur le critère le plus pondéré.
+def test_ranking_ties_broken_by_team_name_not_criterion():
+    # Les deux pitchs obtiennent 80 ; à score égal, le nom d'équipe (alphabétique) départage,
+    # même si l'un a une meilleure note sur le critère le plus pondéré.
     pa = _duo('pa', 'Zeta', 16, 16)   # score 80, heavy 80
     pb = _duo('pb', 'Alpha', 15, 19)  # score 80, heavy 75
-    result = compute_global_ranking([pb, pa])
-    assert [e.pitch_id for e in result.ranked] == ['pa', 'pb']
+    result = compute_global_ranking([pa, pb])
+    assert [e.pitch_id for e in result.ranked] == ['pb', 'pa']
     assert [e.rank for e in result.ranked] == [1, 2]
     assert result.ranked[0].aggregate.score == pytest.approx(80.0)
 
@@ -191,7 +192,8 @@ def test_ranking_full_order_and_unranked_last():
     pe = _duo('pe', 'Beta', 10, 10)
     pc = PitchInput(pitch_id='pc', title='Sans note', criteria=DUO, evaluations=[])
     result = compute_global_ranking([pc, pe, pd, pb, pa])
-    assert [e.pitch_id for e in result.entries] == ['pa', 'pb', 'pd', 'pe', 'pc']
+    # Score d'abord : pb (Alpha) puis pa (Zeta) à 80 ; pd et pe (Beta) à 50 ; pc non évalué.
+    assert [e.pitch_id for e in result.entries] == ['pb', 'pa', 'pd', 'pe', 'pc']
     assert [e.rank for e in result.entries] == [1, 2, 3, 4, None]
     assert [e.pitch_id for e in result.unranked] == ['pc']
 
@@ -203,8 +205,16 @@ def test_ranking_is_independent_of_input_order():
     assert forward == backward
 
 
-def test_title_then_pitch_id_breaks_full_ties():
-    # Même score, même moyenne sur le critère le plus pondéré, même titre (casse différente).
+def test_team_name_is_case_insensitive():
+    # « alpha » (minuscule) doit précéder « Beta » malgré la casse.
+    lower = _duo('p1', 'alpha', 10, 10)
+    upper = _duo('p2', 'Beta', 10, 10)
+    result = compute_global_ranking([upper, lower])
+    assert [e.pitch_id for e in result.ranked] == ['p1', 'p2']
+
+
+def test_pitch_id_breaks_full_ties():
+    # Même score, même nom d'équipe (casse différente) : l'identifiant croissant départage.
     first = _duo('p9', 'beta', 10, 10)
     second = _duo('p2', 'Beta', 10, 10)
     result = compute_global_ranking([first, second])

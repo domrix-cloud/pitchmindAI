@@ -56,9 +56,8 @@ Exemple : deux jurés complets à 57,5 et 100 donnent un score officiel de 78,75
 - Les pitchs sont classés par **score officiel décroissant**.
 - Un pitch sans aucun juré complet n'a pas de rang. Il apparaît après les pitchs classés, avec la mention « Non évalué ».
 - **Départage des égalités** (dans l'ordre) :
-  1. Moyenne normalisée du critère le plus pondéré, décroissante. Si plusieurs critères ont le même poids le plus élevé, le critère est choisi par identifiant.
-  2. Titre du pitch, insensible à la casse, par ordre alphabétique.
-  3. Identifiant du pitch.
+  1. Nom de l'équipe (titre du pitch), insensible à la casse, par ordre alphabétique croissant.
+  2. Identifiant du pitch, par ordre croissant.
 - Le résultat ne dépend pas de l'ordre d'entrée des données : le même jeu de données donne toujours le même classement.
 
 ## 7. Confidentialité

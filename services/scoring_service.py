@@ -129,19 +129,6 @@ def _mean(values: list[float]) -> float | None:
     return sum(values) / len(values) if values else None
 
 
-def _top_weight_criterion(criteria: Sequence[RubricCriterion]) -> RubricCriterion:
-    """Critère au poids le plus élevé ; à poids égal, ordre par identifiant."""
-    return sorted(criteria, key=lambda criterion: (-criterion.weight, str(criterion.id)))[0]
-
-
-def _top_average(criteria: Sequence[RubricCriterion], aggregate: PitchScoreResult) -> float | None:
-    top_id = str(_top_weight_criterion(criteria).id)
-    for criterion_aggregate in aggregate.criteria:
-        if criterion_aggregate.criterion_id == top_id:
-            return criterion_aggregate.normalized_average
-    return None
-
-
 # ---------- Validation ----------
 
 
@@ -286,21 +273,15 @@ def compute_pitch_aggregates(
 # ---------- Classement ----------
 
 
-def _ranking_key(
-    title: str,
-    pitch_id: str,
-    aggregate: PitchScoreResult,
-    top_average: float | None,
-) -> tuple[Any, ...]:
-    """Ordre : score décroissant, puis moyenne du critère le plus pondéré décroissante,
-    puis titre (insensible à la casse), puis identifiant du pitch.
-    Les pitchs sans score officiel viennent après, dans le même ordre de départage.
+def _ranking_key(title: str, pitch_id: str, aggregate: PitchScoreResult) -> tuple[Any, ...]:
+    """Ordre : score officiel décroissant, puis nom d'équipe (titre) croissant insensible
+    à la casse, puis identifiant du pitch croissant. Les pitchs sans score officiel
+    viennent après, dans le même ordre de départage.
     """
     name_key = (title or '').casefold()
     if aggregate.score is None:
-        return (1, 0.0, math.inf, name_key, pitch_id)
-    top_key = -round(top_average, RANK_PRECISION) if top_average is not None else math.inf
-    return (0, -round(aggregate.score, RANK_PRECISION), top_key, name_key, pitch_id)
+        return (1, 0.0, name_key, pitch_id)
+    return (0, -round(aggregate.score, RANK_PRECISION), name_key, pitch_id)
 
 
 def compute_global_ranking(pitches: Sequence[PitchInput]) -> RankingResult:
@@ -312,8 +293,7 @@ def compute_global_ranking(pitches: Sequence[PitchInput]) -> RankingResult:
     scored: list[tuple[tuple[Any, ...], PitchInput, PitchScoreResult]] = []
     for pitch in pitches:
         aggregate = compute_pitch_aggregates(pitch.pitch_id, pitch.criteria, pitch.evaluations)
-        top_average = _top_average(pitch.criteria, aggregate)
-        key = _ranking_key(pitch.title, str(pitch.pitch_id), aggregate, top_average)
+        key = _ranking_key(pitch.title, str(pitch.pitch_id), aggregate)
         scored.append((key, pitch, aggregate))
     scored.sort(key=lambda item: item[0])
 
