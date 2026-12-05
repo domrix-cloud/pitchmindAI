@@ -749,7 +749,7 @@ def process_pitch_upload(data: dict[str, Any], team: str, title: str, audio_file
     demo = active_demo_mode()
     audio = audio_file.getvalue()
     try:
-        rodium.validate_audio(audio_file.name, len(audio), settings.max_audio_mb)
+        rodium.validate_audio(audio_file.name, len(audio), settings.max_audio_mb, audio=audio)
     except rodium.RodiumServiceError as exc:
         st.error(str(exc))
         return
@@ -911,18 +911,67 @@ def render_pitch_material(pitch: dict[str, Any]) -> None:
         render_summary(pitch.get('summary') or {})
 
 
-def save_evaluation(pitch_id: str, scores: dict[Any, int], comment: str) -> None:
+def validate_frontend_scores(
+    rubrics: list[dict[str, Any]],
+    raw_scores: dict[Any, Any],
+) -> tuple[dict[Any, int], list[str]]:
+    """Return (clean_scores, errors) checking every rubric is filled and within [0, max_score]."""
+    clean_scores: dict[Any, int] = {}
+    errors: list[str] = []
+    if not rubrics:
+        return clean_scores, ['Aucun critère de notation n’est configuré.']
+
+    for rubric in rubrics:
+        rid = rubric['id']
+        name = rubric.get('name', str(rid))
+        max_value = rubric_max(rubric)
+        raw_val = raw_scores.get(rid)
+        if raw_val is None:
+            errors.append('Critère manquant : veuillez saisir une note pour « {} ».'.format(name))
+            continue
+        try:
+            score = int(raw_val)
+        except (TypeError, ValueError):
+            errors.append('Note invalide pour « {} » : saisissez un nombre entier.'.format(name))
+            continue
+        if float(raw_val) != score:
+            errors.append('Note invalide pour « {} » : saisissez un nombre entier.'.format(name))
+            continue
+        if score < SCORE_MIN or score > max_value:
+            errors.append(
+                'Note hors bornes pour « {} » : {} (doit être comprise entre {} et {}).'.format(
+                    name, score, SCORE_MIN, max_value
+                )
+            )
+            continue
+        clean_scores[rid] = score
+
+    return clean_scores, errors
+
+
+def save_evaluation(
+    pitch_id: str,
+    rubrics: list[dict[str, Any]],
+    raw_scores: dict[Any, Any],
+    comment: str,
+) -> None:
+    clean_scores, errors = validate_frontend_scores(rubrics, raw_scores)
+    if errors:
+        for err in errors:
+            st.error(err)
+        return
+
     saved_at = datetime.now().strftime('%H:%M')
     if active_demo_mode():
-        st.session_state['saved_scores'][pitch_id] = {'scores': scores, 'comment': comment}
+        st.session_state['saved_scores'][pitch_id] = {'scores': clean_scores, 'comment': comment}
         flash('Évaluation enregistrée à {} (mode démo, conservée pour cette session).'.format(saved_at))
         st.rerun()
     try:
-        db.save_juror_evaluation(get_client(), pitch_id, current_user_id(), scores, comment)
+        db.save_juror_evaluation(get_client(), pitch_id, current_user_id(), clean_scores, comment, rubrics=rubrics)
     except SupabaseServiceError as exc:
         st.error('Enregistrement impossible : ' + str(exc))
         return
-    st.session_state['saved_scores'][pitch_id] = {'scores': scores, 'comment': comment}
+    st.session_state['saved_scores'][pitch_id] = {'scores': clean_scores, 'comment': comment}
     flash('Évaluation enregistrée à {}.'.format(saved_at))
     st.rerun()
 
@@ -941,32 +990,38 @@ def render_evaluation(data: dict[str, Any], pitch: dict[str, Any]) -> None:
     saved = load_saved_evaluation(data, pitch_id)
     saved_scores = saved.get('scores', {})
 
-    scores: dict[Any, int] = {}
-    for rubric in rubrics:
-        max_value = rubric_max(rubric)
-        default = min(max(int(saved_scores.get(rubric['id'], DEFAULT_SCORE)), SCORE_MIN), max_value)
-        scores[rubric['id']] = st.slider(
-            '{} (sur {}, poids {:g})'.format(rubric['name'], max_value, rubric_weight(rubric)),
-            min_value=SCORE_MIN,
-            max_value=max_value,
-            value=default,
-            key='score-{}-{}'.format(pitch_id, rubric['id']),
+    with st.form('evaluation-form-' + pitch_id):
+        raw_scores: dict[Any, Any] = {}
+        for rubric in rubrics:
+            max_value = rubric_max(rubric)
+            existing_val = saved_scores.get(rubric['id'])
+            initial_val = int(existing_val) if existing_val is not None else None
+            raw_scores[rubric['id']] = st.number_input(
+                '{} (de {} à {}, poids {:g})'.format(rubric['name'], SCORE_MIN, max_value, rubric_weight(rubric)),
+                min_value=SCORE_MIN,
+                max_value=max_value,
+                value=initial_val,
+                step=1,
+                placeholder='Saisissez une note entre {} et {}'.format(SCORE_MIN, max_value),
+                key='score-{}-{}'.format(pitch_id, rubric['id']),
+            )
+
+        clean_preview, _ = validate_frontend_scores(rubrics, raw_scores)
+        total = weighted_total(rubrics, clean_preview)
+        maximum = max_weighted_total(rubrics)
+        col_total, col_percent = st.columns(2)
+        col_total.metric('Total pondéré', '{:.1f} / {:.1f}'.format(total, maximum))
+        col_percent.metric('Taux d’atteinte', '{:.0f} %'.format(total / maximum * 100 if maximum else 0))
+
+        comment = st.text_area(
+            'Commentaire (facultatif)',
+            value=saved.get('comment', ''),
+            key='comment-' + pitch_id,
         )
+        submitted = st.form_submit_button('Enregistrer l’évaluation', type='primary')
 
-    total = weighted_total(rubrics, scores)
-    maximum = max_weighted_total(rubrics)
-    col_total, col_percent = st.columns(2)
-    col_total.metric('Total pondéré', '{:.1f} / {:.1f}'.format(total, maximum))
-    col_percent.metric('Taux d’atteinte', '{:.0f} %'.format(total / maximum * 100 if maximum else 0))
-
-    comment = st.text_area(
-        'Commentaire (facultatif)',
-        value=saved.get('comment', ''),
-        key='comment-' + pitch_id,
-    )
-    if st.button('Enregistrer l’évaluation', type='primary', key='save-' + pitch_id):
-        save_evaluation(pitch_id, scores, comment)
-
+    if submitted:
+        save_evaluation(pitch_id, rubrics, raw_scores, comment)
 
 def render_juror(data: dict[str, Any]) -> None:
     st.header('Espace juré')
