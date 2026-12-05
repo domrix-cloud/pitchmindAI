@@ -96,6 +96,7 @@ def init_state() -> None:
     st.session_state.setdefault('saved_scores', {})
     st.session_state.setdefault('client', None)
     st.session_state.setdefault('user_id', None)
+    st.session_state.setdefault('user_profile', None)
     st.session_state.setdefault('last_error', None)
     st.session_state.setdefault('demo_pitches', [])
     st.session_state.setdefault('demo_rubrics', [])
@@ -264,7 +265,21 @@ def render_header() -> None:
 def render_sidebar() -> str:
     with st.sidebar:
         st.header('Navigation')
-        role = st.radio('Rôle', [ROLE_ORGANIZER, ROLE_JUROR], key='role')
+        is_auth = bool(st.session_state.get('user_id'))
+        is_demo = bool(st.session_state.get('demo_mode', False))
+        if is_auth and not is_demo:
+            current_role = st.session_state.get('role', 'juror')
+            label = 'Organisateur' if current_role == 'organizer' else 'Juré'
+            st.info(f'Rôle vérifié : {label}')
+            role = ROLE_ORGANIZER if current_role == 'organizer' else ROLE_JUROR
+        else:
+            role = st.radio(
+                'Rôle (simulation)',
+                [ROLE_ORGANIZER, ROLE_JUROR],
+                index=0 if st.session_state.get('role') == 'organizer' else 1,
+                key='role_selector',
+            )
+            st.session_state['role'] = 'organizer' if role == ROLE_ORGANIZER else 'juror'
         st.toggle(
             'Mode démo',
             key='demo_mode',
@@ -281,6 +296,8 @@ def render_login() -> None:
         st.success('Connecté. Vos données correspondent à votre compte.')
         if st.button('Se déconnecter'):
             st.session_state['user_id'] = None
+            st.session_state['role'] = 'juror'
+            st.session_state['user_profile'] = None
             st.session_state['client'] = None
             st.session_state['saved_scores'] = {}
             flash('Vous êtes déconnecté.')
@@ -297,9 +314,18 @@ def render_login() -> None:
             return
         try:
             client = get_client()
-            st.session_state['user_id'] = db.sign_in(client, email.strip(), password)
-            flash('Connexion réussie.')
-            st.rerun()
+            user_id = db.sign_in(client, email.strip(), password)
+            if user_id:
+                st.session_state['user_id'] = user_id
+                try:
+                    profile = db.get_user_profile(client, user_id)
+                    st.session_state['user_profile'] = profile
+                    user_role = profile.get('role', 'juror') if profile else 'juror'
+                except Exception:
+                    user_role = 'juror'
+                st.session_state['role'] = user_role
+                st.success('Connexion réussie')
+                st.rerun()
         except SupabaseServiceError as exc:
             st.error(str(exc))
 
