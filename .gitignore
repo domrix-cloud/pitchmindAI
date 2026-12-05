@@ -1,6 +1,18 @@
+# Clés et secrets
+.env
+
+# Python
 __pycache__/
 *.pyc
-.env
-.pytest_cache/
-*.egg-info/
-.DS_Store
+venv/
+.venv/
+
+# Fichiers audio de test
+*.wav
+*.mp3
+
+# Streamlit
+.streamlit/secrets.toml
+
+# Système
+.DS_Storetest_connexion.py
