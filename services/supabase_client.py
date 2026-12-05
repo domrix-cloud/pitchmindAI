@@ -290,17 +290,81 @@ def save_ranking_validation(
 
 # ---------- Writes: juror ----------
 
+def validate_evaluation_payload(
+    scores: dict[Any, Any],
+    rubrics: list[dict[str, Any]] | None = None,
+) -> dict[str, int]:
+    """Validate that every rubric has an integer score within [0, max_score]."""
+    if not scores:
+        raise SupabaseServiceError('Évaluation invalide : aucune note fournie.')
+
+    normalized: dict[str, int] = {}
+    if rubrics is not None:
+        if not rubrics:
+            raise SupabaseServiceError('Évaluation invalide : aucun critère configuré.')
+        expected_ids = {str(r['id']): r for r in rubrics}
+        provided_ids = {str(k) for k in scores.keys()}
+        missing = [r.get('name') or str(rid) for rid, r in expected_ids.items() if str(rid) not in provided_ids]
+        if missing:
+            raise SupabaseServiceError(
+                'Évaluation incomplète : note manquante pour {}.'.format(', '.join(missing))
+            )
+        extra = provided_ids - set(expected_ids.keys())
+        if extra:
+            raise SupabaseServiceError('Évaluation invalide : critère inconnu dans les notes.')
+
+        for rid, rubric in expected_ids.items():
+            raw_val = next(v for k, v in scores.items() if str(k) == rid)
+            if raw_val is None or isinstance(raw_val, bool):
+                raise SupabaseServiceError(
+                    'Évaluation incomplète : note manquante pour « {} ».'.format(rubric.get('name', rid))
+                )
+            try:
+                val = int(raw_val)
+            except (TypeError, ValueError) as exc:
+                raise SupabaseServiceError(
+                    'Note invalide pour « {} » : doit être un entier.'.format(rubric.get('name', rid))
+                ) from exc
+            if float(raw_val) != val:
+                raise SupabaseServiceError(
+                    'Note invalide pour « {} » : doit être un entier.'.format(rubric.get('name', rid))
+                )
+            max_score = int(rubric.get('max_score') or 5)
+            if val < 0 or val > max_score:
+                raise SupabaseServiceError(
+                    'Note hors bornes pour « {} » : {} (attendu entre 0 et {}).'.format(
+                        rubric.get('name', rid), val, max_score
+                    )
+                )
+            normalized[rid] = val
+    else:
+        for rubric_id, raw_val in scores.items():
+            if raw_val is None or isinstance(raw_val, bool):
+                raise SupabaseServiceError('Évaluation incomplète : note manquante.')
+            try:
+                val = int(raw_val)
+            except (TypeError, ValueError) as exc:
+                raise SupabaseServiceError('Note invalide : doit être un entier.') from exc
+            if val < 0:
+                raise SupabaseServiceError('Note hors bornes : {} (minimum 0).'.format(val))
+            normalized[str(rubric_id)] = val
+
+    return normalized
+
+
 def save_juror_evaluation(
     client: Any,
     pitch_id: str,
     juror_id: str,
     scores: dict[str, int],
     comment: str,
+    rubrics: list[dict[str, Any]] | None = None,
 ) -> None:
-    """Upsert one score per rubric and replace the juror's comment for the pitch."""
+    """Validate and upsert one score per rubric, then replace the juror's comment."""
+    clean_scores = validate_evaluation_payload(scores, rubrics=rubrics)
     score_rows = [
-        {'pitch_id': pitch_id, 'juror_id': juror_id, 'rubric_id': rubric_id, 'score': int(score)}
-        for rubric_id, score in scores.items()
+        {'pitch_id': pitch_id, 'juror_id': juror_id, 'rubric_id': rubric_id, 'score': score}
+        for rubric_id, score in clean_scores.items()
     ]
     _run(
         lambda: client.table('evaluations')
@@ -322,3 +386,18 @@ def save_juror_evaluation(
             lambda: client.table('feedback').insert(feedback_row).execute(),
             'Enregistrement du commentaire',
         )
+
+
+def get_user_profile(client: Any, user_id: str) -> dict[str, Any] | None:
+    """Récupère le profil et le rôle strict d'un utilisateur."""
+    try:
+        response = (
+            client.table('profiles')
+            .select('id,role,full_name')
+            .eq('id', user_id)
+            .single()
+            .execute()
+        )
+        return response.data
+    except Exception as exc:
+        raise SupabaseServiceError('Lecture du profil impossible : {}'.format(exc)) from exc

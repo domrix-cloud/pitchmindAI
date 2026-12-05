@@ -15,13 +15,15 @@ API key: RODIUM_API_KEY, falling back to RODIUMAI_API_KEY.
 Models: STT_MODEL (default google/gemini-3.5-transcribe), SUMMARY_MODEL (default openai/gpt-4o-mini).
 Supported summary models: openai/gpt-4o-mini, anthropic/claude-haiku-5-5.
 
-Input problems (bad format, empty or oversized file, empty transcript) raise RodiumServiceError.
+Input problems (bad format, empty or oversized file, unreadable audio, audio longer than
+MAX_AUDIO_SECONDS, empty transcript) raise RodiumServiceError.
 API problems (missing key, invalid key, timeout, HTTP error, bad JSON) never crash the app:
 they return a simulated result with source 'mock' and a French warning.
 """
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -29,6 +31,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import requests
+from mutagen import File as MutagenFile
 from pydantic import BaseModel, ValidationError, field_validator
 
 from config import settings
@@ -152,7 +155,24 @@ def _check_response(response: requests.Response, label: str) -> None:
         raise _RodiumAPIError('{} HTTP {} : {}'.format(label, response.status_code, response.text[:200]))
 
 
-def validate_audio(filename: str, size_bytes: int, max_mb: int | None = None) -> None:
+def _audio_duration_seconds(audio: bytes, filename: str) -> float:
+    """Durée de l'audio en secondes via mutagen ; lève RodiumServiceError si illisible."""
+    try:
+        parsed = MutagenFile(io.BytesIO(audio), filename=filename)
+    except Exception as exc:
+        raise RodiumServiceError('Fichier audio illisible ou corrompu : {}'.format(filename)) from exc
+    if parsed is None or getattr(parsed, 'info', None) is None or getattr(parsed.info, 'length', None) is None:
+        raise RodiumServiceError('Fichier audio illisible ou corrompu : {}'.format(filename))
+    return float(parsed.info.length)
+
+
+def validate_audio(
+    filename: str,
+    size_bytes: int,
+    max_mb: int | None = None,
+    audio: bytes | None = None,
+    max_seconds: int | None = None,
+) -> None:
     """Raise RodiumServiceError if the audio file cannot be processed."""
     if not filename or not filename.lower().endswith(ALLOWED_AUDIO_EXTENSIONS):
         raise RodiumServiceError('Format audio non pris en charge : {}'.format(filename))
@@ -161,6 +181,13 @@ def validate_audio(filename: str, size_bytes: int, max_mb: int | None = None) ->
     limit_mb = max_mb if max_mb is not None else settings.max_audio_mb
     if size_bytes > limit_mb * 1024 * 1024:
         raise RodiumServiceError('Fichier trop volumineux : maximum {} Mo.'.format(limit_mb))
+    limit_seconds = max_seconds if max_seconds is not None else settings.max_audio_seconds
+    if audio is not None:
+        duration = _audio_duration_seconds(audio, filename)
+        if limit_seconds and limit_seconds > 0 and duration > limit_seconds:
+            raise RodiumServiceError(
+                'Durée audio trop longue ({:.0f} s) : maximum {} s.'.format(duration, limit_seconds)
+            )
 
 
 # ---------- Transcription (STT) ----------
@@ -174,7 +201,7 @@ def mock_transcript(filename: str) -> str:
 
 def transcribe_audio(audio_bytes: bytes, filename: str, model: str | None = None) -> TranscriptResult:
     """Transcribe audio with RodiumAI; simulate with a warning if the API is unavailable."""
-    validate_audio(filename, len(audio_bytes))
+    validate_audio(filename, len(audio_bytes), audio=audio_bytes)
     chosen = (model or default_stt_model()).strip()
     if not api_ready():
         return TranscriptResult(
