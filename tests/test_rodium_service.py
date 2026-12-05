@@ -1,3 +1,4 @@
+import dataclasses
 import io
 import wave
 from unittest.mock import MagicMock, patch
@@ -24,7 +25,11 @@ def no_api_key(monkeypatch):
     """Force le mode simulation : aucune clé API visible par le service."""
     monkeypatch.delenv('RODIUM_API_KEY', raising=False)
     monkeypatch.delenv('RODIUMAI_API_KEY', raising=False)
-    monkeypatch.setattr(rodium_service.settings, 'rodiumai_api_key', '', raising=False)
+    # Settings est un dataclass gelé : on remplace l'objet settings du module par une copie sans clé.
+    monkeypatch.setattr(
+        rodium_service, 'settings',
+        dataclasses.replace(rodium_service.settings, rodiumai_api_key=''),
+    )
 
 
 @pytest.fixture
