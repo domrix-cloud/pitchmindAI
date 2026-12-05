@@ -14,6 +14,7 @@ from config import DEMO_DATA_PATH, SUPPORTED_SUMMARY_MODELS, settings
 from services import pitch_store
 from services import rodium_service as rodium
 from services import supabase_client as db
+from services.ranking_adapter import build_organizer_ranking, format_ranking_for_display
 from services.supabase_client import SupabaseServiceError
 
 APP_TITLE = 'PitchMind AI'
@@ -407,38 +408,59 @@ def compute_ranking(
 
 def ranking_snapshot(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [
-        {'pitch_id': r['pitch_id'], 'rank': r['rank'], 'score': r['score']}
+        {'pitch_id': r['pitch_id'], 'rank': r['rank'], 'score': r['final_score']}
         for r in rows if r['rank'] is not None
     ]
 
 
 def render_rankings(data: dict[str, Any]) -> None:
     st.subheader('Classement provisoire')
+    if not data.get('pitches') or not any(data.get('evaluator_counts', {}).values()):
+        st.info('Aucune évaluation soumise pour le moment')
+        return
     rubrics = data['rubrics']
     if not rubrics:
         st.info('Configurez au moins un critère pour calculer le classement.')
         return
-    rows = compute_ranking(data['pitches'], rubrics, data['criterion_avgs'])
-    if not any(r['rank'] for r in rows):
-        st.info('Aucun pitch n’a encore été évalué par un juré.')
+
+    if active_demo_mode():
+        demo_rows = compute_ranking(data['pitches'], rubrics, data['criterion_avgs'])
+        rows = [
+            {
+                'rank': row['rank'],
+                'pitch_id': row['pitch_id'],
+                'team_name': row['team'],
+                'title': row['title'],
+                'final_score': row['score'],
+                'evaluators': data['evaluator_counts'].get(row['pitch_id'], 0),
+                'criteria': [
+                    {
+                        'name': rubric['name'],
+                        'average': row['scores'].get(rubric['name']),
+                    }
+                    for rubric in rubrics
+                ],
+            }
+            for row in demo_rows
+        ]
+        ranking = {'rows': rows}
+    else:
+        try:
+            ranking = build_organizer_ranking(get_client(), data['hackathon_id'])
+        except SupabaseServiceError as exc:
+            st.error('Calcul du classement impossible : ' + str(exc))
+            return
+        rows = ranking['rows']
+
+    if not rows or not any(row['evaluators'] > 0 for row in rows):
+        st.info('Aucune évaluation soumise pour le moment')
         return
 
-    table = []
-    for row in rows:
-        entry: dict[str, Any] = {
-            'Rang': row['rank'] if row['rank'] is not None else '-',
-            'Équipe': row['team'],
-            'Titre': row['title'],
-        }
-        for rubric in rubrics:
-            value = row['scores'].get(rubric['name'])
-            entry['{} (sur {})'.format(rubric['name'], rubric_max(rubric))] = (
-                round(value, 2) if value is not None else '-'
-            )
-        entry['Score global (sur 100)'] = row['score'] if row['score'] is not None else '-'
-        entry['Statut'] = 'Classé' if row['rank'] is not None else 'Non évalué'
-        table.append(entry)
-    st.dataframe(pd.DataFrame(table), use_container_width=True, hide_index=True)
+    st.dataframe(
+        pd.DataFrame(format_ranking_for_display(ranking)),
+        use_container_width=True,
+        hide_index=True,
+    )
     st.caption(
         'Score global : moyenne pondérée des notes moyennes par critère, ramenée sur 100. '
         'Les égalités sont départagées par ordre alphabétique du nom d’équipe.'
