@@ -193,3 +193,34 @@ def test_streamlit_table_shows_dash_for_unranked(monkeypatch):
     table = ra.ranking_table_for_streamlit(result)
     assert table[0]['Rang'] == '-'
     assert table[0]['Score final (/100)'] == '-'
+
+
+def test_display_table_excludes_juror_identifiers():
+    ranking = {
+        'rows': [
+            {
+                'rank': 1,
+                'pitch_id': 'pitch-id',
+                'team_name': 'Équipe A',
+                'title': 'Projet A',
+                'final_score': 82.5,
+                'evaluators': 2,
+                'juror_id': 'juror-id',
+                'juror_name': 'Jurée Exemple',
+                'criteria': [{'name': 'Innovation', 'average': 4.1}],
+            }
+        ]
+    }
+
+    table = ra.format_ranking_for_display(ranking)
+
+    assert table == [
+        {
+            'Rang': 1,
+            'Équipe': 'Équipe A',
+            'Titre': 'Projet A',
+            'Score final (/100)': 82.5,
+            'Jurés': 2,
+            'Innovation': 4.1,
+        }
+    ]

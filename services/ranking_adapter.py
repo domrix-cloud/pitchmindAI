@@ -156,3 +156,6 @@ def ranking_table_for_streamlit(ranking: Mapping[str, Any]) -> list[dict[str, An
             line[criterion['name']] = criterion['average'] if criterion['average'] is not None else '-'
         table.append(line)
     return table
+
+
+format_ranking_for_display = ranking_table_for_streamlit
