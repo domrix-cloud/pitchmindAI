@@ -280,12 +280,21 @@ def render_sidebar() -> str:
                 key='role_selector',
             )
             st.session_state['role'] = 'organizer' if role == ROLE_ORGANIZER else 'juror'
-        st.toggle(
-            'Mode démo',
-            key='demo_mode',
-            help='Utilise les données locales et n’appelle pas Supabase ni RodiumAI.',
-        )
-        if not active_demo_mode():
+        if not is_auth:
+            st.toggle(
+                'Mode démo',
+                key='demo_mode',
+                help='Utilise les données locales et n’appelle pas Supabase ni RodiumAI.',
+            )
+        if is_auth:
+            if st.button('Se déconnecter', key='btn_logout'):
+                st.session_state['user_id'] = None
+                st.session_state['role'] = 'juror'
+                st.session_state['user_profile'] = None
+                st.session_state['client'] = None
+                st.session_state['saved_scores'] = {}
+                st.rerun()
+        elif not active_demo_mode():
             render_login()
     return role
 
