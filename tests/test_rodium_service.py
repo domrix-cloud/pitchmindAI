@@ -59,9 +59,10 @@ def test_validate_audio_rejects_too_long_audio():
         rodium_service.validate_audio('pitch.wav', len(long_wav), audio=long_wav, max_seconds=2)
 
 
-def test_unreadable_audio_does_not_block_duration_check():
-    # Un fichier non lisible par mutagen ne doit pas bloquer le traitement.
-    rodium_service.validate_audio('pitch.mp3', 100, audio=b'not really audio', max_seconds=2)
+def test_unreadable_audio_raises_explicit_error():
+    # Un fichier non lisible par mutagen doit lever une erreur explicite pour l'utilisateur.
+    with pytest.raises(rodium_service.RodiumServiceError, match='illisible ou corrompu'):
+        rodium_service.validate_audio('pitch.mp3', 100, audio=b'not really audio', max_seconds=2)
 
 
 def test_no_key_returns_mock_without_api_call(no_api_key):
