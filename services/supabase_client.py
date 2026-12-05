@@ -322,3 +322,17 @@ def save_juror_evaluation(
             lambda: client.table('feedback').insert(feedback_row).execute(),
             'Enregistrement du commentaire',
         )
+
+def get_user_profile(client: Any, user_id: str) -> dict[str, Any] | None:
+    """Récupère le profil et le rôle strict d'un utilisateur."""
+    try:
+        response = (
+            client.table('profiles')
+            .select('id,role,full_name')
+            .eq('id', user_id)
+            .single()
+            .execute()
+        )
+        return response.data
+    except Exception as exc:
+        raise SupabaseServiceError('Lecture du profil impossible : {}'.format(exc)) from exc
