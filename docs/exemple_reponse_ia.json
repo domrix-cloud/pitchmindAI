@@ -1,0 +1,51 @@
+{
+  "exemple_nominal_rodiumai": {
+    "transcript": "Bonjour à tous. Aujourd'hui, 40 % des petits commerçants perdent du temps chaque soir à faire leur caisse manuellement. Avec CaisseRapide, une simple photo des tickets met à jour leur comptabilité automatiquement. Nous ciblons les commerces de proximité avec un abonnement à 5 000 FCFA par mois.",
+    "transcript_source": "rodiumai",
+    "summary": {
+      "problem": "Les petits commerçants perdent beaucoup de temps à gérer leur caisse manuellement chaque soir.",
+      "solution": "Une application permettant d'automatiser la comptabilité à partir d'une simple photo des tickets.",
+      "target_audience": "Commerces de proximité.",
+      "business_model": "Abonnement mensuel à 5 000 FCFA.",
+      "strengths": [
+        "Problème terrain clairement identifié",
+        "Solution simple d'utilisation (prise de photo)",
+        "Tarification adaptée au marché cible"
+      ],
+      "weaknesses": [
+        "Aucun chiffre de traction ou de test terrain mentionné",
+        "Fiabilité de la reconnaissance sur tickets manuscrits non abordée"
+      ],
+      "suggested_questions": [
+        "Avez-vous déjà testé l'application auprès de commerçants pilotes ?",
+        "Comment gérez-vous les reçus manuscrits ou effacés ?"
+      ]
+    },
+    "summary_source": "rodiumai",
+    "warnings": []
+  },
+  "exemple_mode_demo": {
+    "transcript": "[Transcription simulée pour pitch_equipe_a.mp3] Ce texte de démonstration remplace la transcription réelle. Configurez RODIUMAI_API_KEY et STT_MODEL pour transcrire l’audio.",
+    "transcript_source": "mock",
+    "summary": {
+      "problem": "[Transcription simulée pour pitch_equipe_a.mp3] Ce texte de démonstration remplace la transcription réelle.",
+      "solution": "Synthèse simulée : à compléter par le juré après écoute.",
+      "target_audience": "Non mentionné",
+      "business_model": "Non mentionné",
+      "strengths": [
+        "Analyse automatique non disponible (simulation)"
+      ],
+      "weaknesses": [
+        "Analyse automatique non disponible (simulation)"
+      ],
+      "suggested_questions": [
+        "Question à définir par le juré"
+      ]
+    },
+    "summary_source": "mock",
+    "warnings": [
+      "Mode démo actif : transcription simulée.",
+      "Mode démo actif : synthèse simulée."
+    ]
+  }
+}
